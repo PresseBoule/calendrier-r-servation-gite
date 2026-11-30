@@ -8,7 +8,7 @@ import { Label } from "./ui/label";
 import { Droplets, Flame, X } from "lucide-react";
 import { toast } from "sonner";
 import { projectId, publicAnonKey } from "../utils/supabase/info";
-import { HOURS as TIME_SLOTS, hasTooManyConsecutiveHours as hasMoreThanTwoConsecutiveSlots, localDateKey as toLocalDateStr } from "../lib/bookingRules.mjs";
+import { HOURS as TIME_SLOTS, GITES, MAX_DAILY_SLOTS, localDateKey as toLocalDateStr } from "../lib/bookingRules.mjs";
 
 interface Booking {
   date: string;
@@ -20,6 +20,7 @@ export function BookingCalendar() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [selectedSlots, setSelectedSlots] = useState<number[]>([]);
   const [clientName, setClientName] = useState("");
+  const [selectedGite, setSelectedGite] = useState("");
   const [clientEmail, setClientEmail] = useState("");
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [loading, setLoading] = useState(true);
@@ -94,8 +95,8 @@ export function BookingCalendar() {
       } else {
         const nextSlots = [...prevSlots, hour];
 
-        if (hasMoreThanTwoConsecutiveSlots(nextSlots)) {
-          toast.error("Maximum 2 heures consécutives. Choisissez un autre créneau plus tard dans la journée.");
+        if (nextSlots.length > MAX_DAILY_SLOTS) {
+          toast.error("Maximum 2 heures de réservation par jour et par gîte.");
           return prevSlots;
         }
 
@@ -106,8 +107,8 @@ export function BookingCalendar() {
 
   const handleOpenDialog = () => {
     if (!loading && !loadError && !saving && selectedSlots.length > 0) {
-      if (hasMoreThanTwoConsecutiveSlots(selectedSlots)) {
-        toast.error("Vous ne pouvez pas réserver plus de 2 heures consécutives.");
+      if (selectedSlots.length > MAX_DAILY_SLOTS) {
+        toast.error("Maximum 2 heures de réservation par jour et par gîte.");
         return;
       }
       setDialogOpen(true);
@@ -115,12 +116,12 @@ export function BookingCalendar() {
   };
 
   const handleBooking = async () => {
-    if (saving || loading || loadError || !selectedDate || selectedSlots.length === 0 || !clientName || !clientEmail) {
+    if (saving || loading || loadError || !selectedDate || selectedSlots.length === 0 || !clientName || !clientEmail || !selectedGite) {
       return;
     }
 
-    if (hasMoreThanTwoConsecutiveSlots(selectedSlots)) {
-      toast.error("Vous ne pouvez pas réserver plus de 2 heures consécutives.");
+    if (selectedSlots.length > MAX_DAILY_SLOTS) {
+      toast.error("Maximum 2 heures de réservation par jour et par gîte.");
       return;
     }
 
@@ -129,7 +130,7 @@ export function BookingCalendar() {
     try {
       const response = await fetch(`https://${projectId}.supabase.co/functions/v1/make-server-2b20b999/bookings/batch`, {
         method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${publicAnonKey}`},
-        body:JSON.stringify({date:dateStr,slots:selectedSlots,clientName,clientEmail}),
+        body:JSON.stringify({date:dateStr,slots:selectedSlots,gite:selectedGite,clientName,clientEmail}),
       });
       const result=await response.json();
       if(!response.ok || !result.success){await fetchBookings();setSelectedSlots([]);setDialogOpen(false);toast.error(result.error || "Impossible d’enregistrer. Actualisez le calendrier.");return;}
@@ -151,13 +152,14 @@ export function BookingCalendar() {
           {
             client_name: clientName,
             client_email: clientEmail,
+            gite_name: GITES[selectedGite],
             date: selectedDate.toLocaleDateString("fr-FR", {
               weekday: "long",
               year: "numeric",
               month: "long",
               day: "numeric",
             }),
-            slots: slotsText,
+            slots: `Gîte : ${GITES[selectedGite]}\n${slotsText}`,
           },
           "Po1cvlscPzVavD84k"
         );
@@ -178,6 +180,7 @@ export function BookingCalendar() {
       // Fermer le Dialog et réinitialiser les créneaux
       setDialogOpen(false);
       setSelectedSlots([]);
+      setSelectedGite("");
     } catch (error) {
       toast.error("Enregistrement non confirmé. Actualisez avant de réessayer.");
       await fetchBookings();
@@ -248,7 +251,7 @@ export function BookingCalendar() {
               <CardDescription className="text-gray-400">
                 Réservations disponibles de 12h à 2h du matin. À partir de 2h, le système de traitement et filtration se met en route pour le nettoyage de l'eau.
                 <br />
-                <span className="text-[#c9a66b]">Cliquez sur plusieurs créneaux pour une réservation multiple.</span>
+                <span className="text-[#c9a66b]">Choisissez jusqu’à deux créneaux d’une heure, consécutifs ou non.</span>
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -317,11 +320,11 @@ export function BookingCalendar() {
         {/* Règle de réservation */}
         <div className="mt-6 p-4 rounded-lg bg-[#374151] border border-[#c9a66b]/60 text-center">
           <p className="text-[#c9a66b] font-semibold mb-1">
-            Maximum 2 heures consécutives
+            Maximum 2 heures par jour et par gîte
           </p>
           <p className="text-gray-300 text-sm leading-relaxed">
-            Vous pouvez réserver plusieurs créneaux dans la même journée, mais jamais plus de 2 heures d'affilée.
-            Si nous constatons plusieurs réservations permettant de dépasser cette limite, nous nous réservons le droit d'annuler les créneaux concernés.
+            L’accès au bain nordique et au sauna est limité à 2 heures de réservation par jour et par gîte.
+            Ces 2 heures peuvent être réparties sur plusieurs créneaux, sous réserve de disponibilité.
           </p>
         </div>
 
@@ -368,6 +371,13 @@ export function BookingCalendar() {
               {/* Body */}
               <div className="p-6 space-y-4">
                 <div className="space-y-2">
+                  <Label htmlFor="modal-gite" className="text-gray-300">Votre gîte</Label>
+                  <select id="modal-gite" required value={selectedGite} onChange={(e) => setSelectedGite(e.target.value)} className="w-full h-10 rounded-md bg-[#2d3748] border border-[#4b5563] px-3 text-gray-200">
+                    <option value="">Sélectionnez votre gîte</option>
+                    {Object.entries(GITES).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                  </select>
+                </div>
+                <div className="space-y-2">
                   <Label htmlFor="modal-name" className="text-gray-300">
                     Nom complet
                   </Label>
@@ -405,7 +415,7 @@ export function BookingCalendar() {
                 </Button>
                 <Button
                   onClick={handleBooking}
-                  disabled={!clientName || !clientEmail || saving || loading || loadError}
+                  disabled={!clientName || !clientEmail || !selectedGite || saving || loading || loadError}
                   className="bg-[#c9a66b] text-[#1f2937] hover:bg-[#b8944d] disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Confirmer la réservation
