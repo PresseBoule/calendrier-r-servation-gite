@@ -152,13 +152,14 @@ export function BookingCalendar() {
           {
             client_name: clientName,
             client_email: clientEmail,
+            gite_name: GITES[selectedGite],
             date: selectedDate.toLocaleDateString("fr-FR", {
               weekday: "long",
               year: "numeric",
               month: "long",
               day: "numeric",
             }),
-            slots: slotsText,
+            slots: `Gîte : ${GITES[selectedGite]}\n${slotsText}`,
           },
           "Po1cvlscPzVavD84k"
         );
