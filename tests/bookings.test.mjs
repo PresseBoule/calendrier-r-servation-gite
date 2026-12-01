@@ -7,10 +7,11 @@ import {Hono} from 'hono';
 import * as rules from '../src/app/lib/bookingRules.mjs';
 const source=fs.readFileSync(new URL('../supabase/functions/server/bookings.ts',import.meta.url),'utf8').replace(/^import .*?;\r?\n/gm,'').replace('export function','function');
 const code=(await transform(source+'\nglobalThis.register=registerBookings;', {loader:'ts',format:'iife'})).code;
-function fixture({rows=[],count=rows.length,failure=false,conflict=false,dailyLimit=false}={}) {
+function fixture({rows=[],count=rows.length,failure=false,conflict=false,dailyLimit=false,bookingRules=null}={}) {
   const calls=[];
   const query={select(){return query;},like(){return query;},order(){return query;},range:async(start,end)=>({data:rows.slice(start,end+1).map(value=>({value})),count,error:failure?Error('offline'):null})};
-  const db={from:()=>query,rpc:async(name,args)=>{calls.push({name,args});return {data:{success:!conflict&&!dailyLimit,code:dailyLimit?'daily_limit':undefined},error:failure?Error('offline'):null};}};
+  const cmsQuery={select(){return cmsQuery;},eq(){return cmsQuery;},async maybeSingle(){return {data:bookingRules?{value:{content:{bookingRules}}}:null,error:failure?Error('offline'):null};}};
+  const db={from:table=>table==='kv_store_66cb1054'?cmsQuery:query,rpc:async(name,args)=>{calls.push({name,args});return {data:{success:!conflict&&!dailyLimit,code:dailyLimit?'daily_limit':undefined},error:failure?Error('offline'):null};}};
   const app=new Hono();const ctx=vm.createContext({...rules,crypto:globalThis.crypto,Date,Number,JSON,Set,Error});vm.runInContext(code,ctx);ctx.register(app,()=>db);
   const request=async(path='/bookings',body)=>{const r=await app.request('http://localhost/make-server-2b20b999'+path,{method:body?'POST':'GET',...(body?{headers:{'content-type':'application/json'},body:JSON.stringify(body)}:{})});return {status:r.status,data:await r.json()};};
   return {request,calls};
@@ -21,7 +22,7 @@ test('public calendar exposes active occupancy only, never personal details',asy
   const result=await h.request();assert.equal(result.status,200);assert.deepEqual(result.data,{bookings:[{date:slot.date,hour:12}]});assert.doesNotMatch(JSON.stringify(result),/private|privé|old-client/);
 });
 test('a partial or malformed calendar is unavailable rather than apparently free',async()=>{
-  for(const options of [{rows:[slot],count:2},{failure:true},{rows:[{...slot,date:'2027-02-30'}]},{rows:[{...slot,hour:5}]}])assert.equal((await fixture(options).request()).status,503);
+  for(const options of [{rows:[slot],count:2},{failure:true},{rows:[{...slot,date:'2027-02-30'}]},{rows:[{...slot,hour:25}]}])assert.equal((await fixture(options).request()).status,503);
 });
 test('multi-hour booking invokes one atomic transaction and rejects duplicate or invalid slots',async()=>{
   const h=fixture();const body={...slot,slots:[12,13]};
@@ -35,7 +36,7 @@ test('multi-hour booking invokes one atomic transaction and rejects duplicate or
 });
 test('conflicts and storage errors cannot report a successful booking; legacy clients cannot choose stored keys',async()=>{
   assert.equal((await fixture({conflict:true}).request('/bookings/batch',{...slot,slots:[12]})).status,409);
-  const over=await fixture({dailyLimit:true}).request('/bookings/batch',{...slot,slots:[12]});assert.equal(over.status,409);assert.match(over.data.error,/2 heures/);
+  const over=await fixture({dailyLimit:true}).request('/bookings/batch',{...slot,slots:[12]});assert.equal(over.status,409);assert.match(over.data.error,/limite de 2 heure/);
   assert.equal((await fixture({failure:true}).request('/bookings',slot)).status,503);
   const h=fixture();assert.equal((await h.request('/bookings',slot)).status,200);assert.notEqual(h.calls[0].args.p_bookings[0].id,slot.id);
 });
@@ -49,6 +50,14 @@ test('the new two-hour daily limit allows two separated slots and rejects a thir
 });
 
 test('historical morning slots remain readable but cannot be newly reserved',async()=>{assert.equal((await fixture({rows:[{...slot,hour:10}]}).request()).status,200);assert.equal((await fixture().request('/bookings',{...slot,hour:10})).status,400);});
+
+test('published slots and daily cap apply to public writes',async()=>{
+ const h=fixture({bookingRules:{wellnessHours:[9,10,11],wellnessDailyHours:3}});
+ assert.equal((await h.request('/bookings/batch',{...slot,slots:[9,10,11]})).status,200);
+ assert.equal((await h.request('/bookings/batch',{...slot,slots:[12]})).status,400);
+ assert.equal((await h.request('/bookings/batch',{...slot,slots:[9,10,11,12]})).status,400);
+ assert.equal(h.calls.length,1);
+});
 
 test('frontend and server share identical booking rules',()=>{assert.equal(fs.readFileSync(new URL('../src/app/lib/bookingRules.mjs',import.meta.url),'utf8'),fs.readFileSync(new URL('../supabase/functions/server/bookingRules.mjs',import.meta.url),'utf8'));});
 
