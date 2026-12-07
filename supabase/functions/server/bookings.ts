@@ -8,7 +8,10 @@ export function registerBookings(app, db) {
     const rules=data?.value?.content?.bookingRules;
     if(!rules)return {wellnessHours:HOURS,wellnessDailyHours:MAX_DAILY_SLOTS};
     if(!Array.isArray(rules.wellnessHours)||!rules.wellnessHours.length||rules.wellnessHours.length>24||new Set(rules.wellnessHours).size!==rules.wellnessHours.length||rules.wellnessHours.some(hour=>!Number.isInteger(hour)||hour<0||hour>23)||!Number.isInteger(rules.wellnessDailyHours)||rules.wellnessDailyHours<1||rules.wellnessDailyHours>rules.wellnessHours.length)throw Error('Règles invalides');
-    return {wellnessHours:rules.wellnessHours,wellnessDailyHours:rules.wellnessDailyHours};
+    // Closed midday slots remain unavailable even if an older CMS document lists them.
+    const wellnessHours=rules.wellnessHours.filter(hour=>![12,13,14].includes(hour));
+    if(!wellnessHours.length)throw Error('Aucun créneau disponible');
+    return {wellnessHours,wellnessDailyHours:rules.wellnessDailyHours};
   }
   app.get(`${prefix}/bookings`, async c=>{
     try {
