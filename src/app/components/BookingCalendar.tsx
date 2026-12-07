@@ -249,7 +249,7 @@ export function BookingCalendar() {
                   : "Sélectionnez une date"}
               </CardTitle>
               <CardDescription className="text-gray-400">
-                Réservations disponibles de 12h à 2h du matin. À partir de 2h, le système de traitement et filtration se met en route pour le nettoyage de l'eau.
+                Réservations disponibles de 15h à 2h du matin. À partir de 2h, le système de traitement et filtration se met en route pour le nettoyage de l'eau.
                 <br />
                 <span className="text-[#c9a66b]">Choisissez jusqu’à deux créneaux d’une heure, consécutifs ou non.</span>
               </CardDescription>
